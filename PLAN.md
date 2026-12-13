@@ -153,7 +153,7 @@ Build a desktop application called **FiveSync** (Electron) that keeps **FiveM se
 - [x] Add auto-update mechanism:
   - [x] `electron-updater` installed (`src/main/services/autoUpdater.js`)
   - [x] GitHub Releases as update provider (configure `owner`/`repo` in `package.json` build.publish)
-  - [x] `AppUpdateBanner` in renderer — check / download / restart & install flow
+  - [x] `AppUpdateBanner` in renderer — packaged app checks GitHub on launch (and every 4 hours), downloads, then restarts to install
 - [x] Release checklist:
   - [x] `npm run build` passes (0 errors, 0 warnings)
   - [x] `npm run test` passes (30/30)

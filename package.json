@@ -59,7 +59,7 @@
     ],
     "publish": {
       "provider": "github",
-      "owner": "your-github-username",
+      "owner": "JaredScar",
       "repo": "FiveSync"
     }
   }

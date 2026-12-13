@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react'
 
 export default function AppUpdateBanner() {
   const [state, setState] = useState(null)
-  const [downloading, setDownloading] = useState(false)
 
   useEffect(() => {
     const unsub = window.api.on('app-update-event', (event) => {
@@ -12,10 +11,8 @@ export default function AppUpdateBanner() {
         setState({ type: 'downloading', percent: event.percent })
       } else if (event.type === 'update-downloaded') {
         setState({ type: 'ready', version: event.version })
-        setDownloading(false)
       } else if (event.type === 'update-error') {
         setState({ type: 'error', message: event.message })
-        setDownloading(false)
       }
     })
     return () => unsub && unsub()
@@ -31,23 +28,12 @@ export default function AppUpdateBanner() {
       padding: '7px 20px', display: 'flex', alignItems: 'center', gap: 12
     }}>
       <span style={{ fontSize: 12, flex: 1, color: 'var(--text-primary)' }}>
-        {state.type === 'available' && `FiveSync v${state.version} is available`}
-        {state.type === 'downloading' && `Downloading update… ${state.percent}%`}
-        {state.type === 'ready' && `Update v${state.version} downloaded — restart to apply`}
+        {state.type === 'available' && `FiveSync v${state.version} is downloading…`}
+        {state.type === 'downloading' && `Downloading FiveSync update… ${state.percent}%`}
+        {state.type === 'ready' && `FiveSync v${state.version} is ready — restart to install`}
         {state.type === 'error' && `Auto-update error: ${state.message}`}
       </span>
 
-      {state.type === 'available' && (
-        <button className="btn btn-primary" style={{ fontSize: 11, padding: '4px 12px' }}
-          disabled={downloading}
-          onClick={async () => {
-            setDownloading(true)
-            setState({ type: 'downloading', percent: 0 })
-            await window.api.appUpdate.download()
-          }}>
-          Download
-        </button>
-      )}
       {state.type === 'ready' && (
         <button className="btn btn-primary" style={{ fontSize: 11, padding: '4px 12px' }}
           onClick={() => window.api.appUpdate.install()}>

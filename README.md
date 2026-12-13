@@ -23,7 +23,7 @@ Add multiple servers, detect newer builds from the official [FiveM server downlo
 - Pinned builds + rollback from update history ↩️
 - Configurable connector authentication (bearer/basic/custom header) 🔐
 - Update status, logs/progress, and toast notifications 📣
-- Auto-update for the FiveSync app itself (via `electron-updater`) 🔄
+- Auto-update for the FiveSync app itself: an installed build checks GitHub Releases on launch, downloads a newer version, and installs it on restart 🔄
 
 ## Requirements ⚙️
 

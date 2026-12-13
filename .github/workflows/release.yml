@@ -109,4 +109,6 @@ jobs:
             release/*.dmg
             release/*.AppImage
             release/*.pkg
+            release/latest*.yml
+            release/*.blockmap
 

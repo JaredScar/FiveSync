@@ -4,7 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { initDb } from './services/db'
 import { registerIpcHandlers } from './services/ipc'
 import { initScheduler } from './services/scheduler'
-import { initAutoUpdater } from './services/autoUpdater'
+import { initAutoUpdater, startAppUpdateChecks } from './services/autoUpdater'
 
 let mainWindow
 
@@ -28,6 +28,7 @@ function createWindow() {
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
+    startAppUpdateChecks()
   })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
