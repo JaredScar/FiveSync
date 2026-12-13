@@ -42,7 +42,8 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
       platform: server.platform || 'windows',
       artifact_channel: server.artifact_channel || 'recommended',
       update_mode: server.update_mode || 'latest',
-      pinned_build: server.pinned_build || '',
+      // Older versions stored "<number>-<git sha>"; builds are now identified by number only
+      pinned_build: String(server.pinned_build || '').split('-')[0],
       current_build: server.current_build ? server.current_build.split('-')[0] : '',
       auth_type: server.auth_type || 'none',
       auth_token: server.auth_token || '',
@@ -457,7 +458,7 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
                   <option value="">— select a build —</option>
                   {availableBuilds.map((b) => (
                     <option key={b.buildId} value={b.buildId}>
-                      {b.buildNumber}{b.buildId === server.current_build ? ' (current)' : ''}
+                      {b.buildNumber}{String(b.buildNumber) === String(server.current_build || '').split('-')[0] ? ' (current)' : ''}
                     </option>
                   ))}
                 </select>
@@ -545,7 +546,7 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
             {[
-              { label: 'Source URL', value: 'runtime.fivem.net', link: 'https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/' },
+              { label: 'Source URL', value: 'docs.fivem.net', link: 'https://docs.fivem.net/docs/server-download/?platform=legacy&os=windows&branch=latest' },
               { label: 'Current Channel', value: form.artifact_channel === 'recommended' ? 'Recommended' : form.artifact_channel },
               { label: 'Platform', value: form.platform === 'windows' ? 'Windows' : 'Linux' }
             ].map((row, i, arr) => (
@@ -596,7 +597,7 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
           </div>
 
           <button
-            onClick={() => window.api.shell.open('https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/')}
+            onClick={() => window.api.shell.open('https://docs.fivem.net/docs/server-download/?platform=legacy&os=windows&branch=latest')}
             style={{
               display: 'flex', alignItems: 'center', gap: 6,
               background: 'var(--bg-input)', border: '1px solid var(--border)',

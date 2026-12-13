@@ -9,7 +9,7 @@ import {
   upsertSchedule,
   getUpdateHistory
 } from './db'
-import { getLatestBuild, fetchRemoteBuildList, compareBuildNumbers } from './connector'
+import { getLatestBuild, fetchRemoteBuildList, compareBuildNumbers, BUILDS_URL } from './connector'
 import { runSyncJob, getActiveJob, cancelJob } from './syncEngine'
 import { refreshServerSchedule } from './scheduler'
 import { detectInstalledBuild, isServerProcessRunning } from './serverStatus'
@@ -56,7 +56,7 @@ export function registerIpcHandlers() {
 
       const latest = await getLatestBuild()
       if (!latest) return {
-        error: 'Could not reach runtime.fivem.net — check your internet connection',
+        error: 'Could not find any builds on docs.fivem.net',
         currentBuild: server.current_build
       }
 
@@ -68,7 +68,7 @@ export function registerIpcHandlers() {
         versionsBehind: diff !== null ? Math.max(0, diff) : null,
         upToDate: diff !== null ? diff <= 0 : false,
         checkedAt: new Date().toISOString(),
-        feedUrl: 'https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/'
+        feedUrl: BUILDS_URL
       }
     } catch (err) {
       return { error: err.message }

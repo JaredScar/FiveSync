@@ -1,6 +1,8 @@
 import axios from 'axios'
 
-const FEED_BASE = 'https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/'
+// runtime.fivem.net no longer lists builds; the official list now lives on the docs site.
+export const BUILDS_URL =
+  'https://docs.fivem.net/docs/server-download/?platform=legacy&os=windows&branch=latest'
 
 const HEADERS = {
   'User-Agent':
@@ -26,28 +28,63 @@ async function fetchWithRetry(url, options = {}, retries = 3, delayMs = 1500) {
   throw lastErr
 }
 
-export async function fetchRemoteBuildList() {
-  const response = await fetchWithRetry(FEED_BASE, { timeout: 20000 })
-  const html = response.data
-  const builds = []
+/**
+ * Extract the Next.js page data (`__NEXT_DATA__`) from the docs page HTML.
+ */
+function parseNextData(html) {
+  const match = String(html).match(
+    /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i
+  )
+  if (!match) throw new Error('Unexpected response from docs.fivem.net (no page data found)')
+  try {
+    return JSON.parse(match[1])
+  } catch {
+    throw new Error('Unexpected response from docs.fivem.net (invalid page data)')
+  }
+}
 
-  // The feed page renders links as:
-  //   href= "./28108-2f3d20c4168282a17737970708ccc1524951483a/server.7z"
-  // (note: space after href=, leading ./, full 40-char git SHA, /server.7z suffix)
-  const regex = /href=\s*["']\.\/(\d+)-([a-f0-9]{40})\/server\.7z["']/gi
-  let match
-  while ((match = regex.exec(html)) !== null) {
-    const buildNumber = parseInt(match[1], 10)
+/**
+ * Turn the docs-page entries ({ subtitle: "build 38790", downloadURL }) into build objects.
+ * Exported for testing.
+ */
+export function parseBuildEntries(entries, channel = 'latest') {
+  const builds = []
+  for (const entry of entries || []) {
+    const num = String(entry?.subtitle || '').match(/build\s+(\d+)/i)
+    if (!num || !entry.downloadURL) continue
     builds.push({
-      buildNumber,
-      buildHash: match[2],
-      buildId: `${match[1]}-${match[2]}`,
-      downloadUrl: `${FEED_BASE}${match[1]}-${match[2]}/server.7z`
+      buildNumber: parseInt(num[1], 10),
+      buildHash: null,
+      buildId: num[1],
+      downloadUrl: entry.downloadURL,
+      channel
     })
   }
-
-  builds.sort((a, b) => b.buildNumber - a.buildNumber)
   return builds
+}
+
+/**
+ * Extract the Windows legacy (FiveM/RedM) build list from the docs page HTML.
+ * Combines the "latest" and "recommended" branches, de-duplicated and sorted newest first.
+ * Exported for testing.
+ */
+export function parseBuildList(html) {
+  const data = parseNextData(html)
+  const legacy = data?.props?.pageProps?.legacy
+  if (!legacy) throw new Error('Unexpected response from docs.fivem.net (no legacy builds)')
+
+  const byNumber = new Map()
+  for (const channel of ['latest', 'recommended']) {
+    for (const b of parseBuildEntries(legacy[channel]?.windows, channel)) {
+      if (!byNumber.has(b.buildNumber)) byNumber.set(b.buildNumber, b)
+    }
+  }
+  return [...byNumber.values()].sort((a, b) => b.buildNumber - a.buildNumber)
+}
+
+export async function fetchRemoteBuildList() {
+  const response = await fetchWithRetry(BUILDS_URL, { timeout: 20000 })
+  return parseBuildList(response.data)
 }
 
 export async function getLatestBuild() {
@@ -57,11 +94,10 @@ export async function getLatestBuild() {
 
 export async function getBuildById(buildId) {
   const builds = await fetchRemoteBuildList()
-  return (
-    builds.find(
-      (b) => b.buildId === buildId || String(b.buildNumber) === String(buildId)
-    ) || null
-  )
+  // Match on build number so legacy ids ("38000-<git sha>") still resolve.
+  const wanted = parseBuildNumber(buildId)
+  if (wanted === null) return null
+  return builds.find((b) => b.buildNumber === wanted) || null
 }
 
 export function parseBuildNumber(buildId) {

@@ -65,14 +65,14 @@ Build a desktop application called **FiveSync** (Electron) that keeps **FiveM se
 
 ### D. Artifact Source Connectors
 - [x] Create connector interface (`src/main/services/connector.js`):
-  - [x] `fetchRemoteBuildList()` — scrapes runtime.fivem.net feed
+  - [x] `fetchRemoteBuildList()` — reads build list from docs.fivem.net (embedded page data)
   - [x] `getLatestBuild()` — returns newest build object
   - [x] `getBuildById(buildId)` — looks up a specific build for pinned mode
   - [x] `getBuildDownloadUrl(buildId)` — constructs download URL
   - [x] `resolveTargetBuild(server)` — respects update_mode (latest/pinned)
   - [x] `compareBuildNumbers()` / `parseBuildNumber()` — version comparison
 - [x] Implement **FiveM Runtime Artifacts Connector**:
-  - [x] Discovers remote builds from `https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/`
+  - [x] Discovers remote builds from `https://docs.fivem.net/docs/server-download/?platform=legacy&os=windows&branch=latest`
   - [x] Maps remote artifacts → build numbers
   - [x] Downloads artifact bundle via axios streaming with per-server auth headers
   - [x] "latest on sync" update mode
@@ -162,7 +162,7 @@ Build a desktop application called **FiveSync** (Electron) that keeps **FiveM se
 
 ## Suggested MVP Definition (Minimum Shippable Version)
 - [x] Add "Server" CRUD UI + persistence.
-- [x] Implement one connector (FiveM Runtime Artifacts — runtime.fivem.net).
+- [x] Implement one connector (FiveM Server Artifacts — docs.fivem.net).
 - [x] Implement detect-outdated + sync job with progress + logs.
 - [x] Add update history.
 - [x] Ensure secure IPC + basic error handling.

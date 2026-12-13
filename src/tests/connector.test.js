@@ -1,5 +1,59 @@
 import { describe, it, expect } from 'vitest'
-import { parseBuildNumber, compareBuildNumbers } from '../main/services/connector.js'
+import {
+  parseBuildNumber,
+  compareBuildNumbers,
+  parseBuildList,
+  parseBuildEntries
+} from '../main/services/connector.js'
+
+const entry = (n, guid) => ({
+  displayName: 'server.7z',
+  subtitle: `build ${n}`,
+  downloadURL: `https://cfx-downloads.akamaized.net/prod/${guid}/server.7z`
+})
+
+const pageHtml = (legacy) =>
+  `<html><body><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+    props: { pageProps: { legacy, enhanced: {} } }
+  })}</script></body></html>`
+
+describe('parseBuildList (docs.fivem.net)', () => {
+  const legacy = {
+    latest: { windows: [entry(38790, 'a'), entry(38788, 'b'), entry(38435, 'c')], linux: [] },
+    recommended: { windows: [entry(38435, 'c')], linux: [] }
+  }
+
+  it('returns windows builds sorted newest first and de-duplicated', () => {
+    const builds = parseBuildList(pageHtml(legacy))
+    expect(builds.map((b) => b.buildNumber)).toEqual([38790, 38788, 38435])
+  })
+
+  it('uses the build number as buildId and keeps the download url', () => {
+    const [first] = parseBuildList(pageHtml(legacy))
+    expect(first.buildId).toBe('38790')
+    expect(first.downloadUrl).toBe('https://cfx-downloads.akamaized.net/prod/a/server.7z')
+  })
+
+  it('includes recommended builds missing from the latest list', () => {
+    const builds = parseBuildList(
+      pageHtml({ latest: { windows: [entry(38790, 'a')] }, recommended: { windows: [entry(38435, 'c')] } })
+    )
+    expect(builds.map((b) => b.buildNumber)).toEqual([38790, 38435])
+  })
+
+  it('throws when the page has no embedded data', () => {
+    expect(() => parseBuildList('<html></html>')).toThrow(/docs\.fivem\.net/)
+  })
+
+  it('throws when legacy builds are missing', () => {
+    expect(() => parseBuildList(pageHtml(undefined))).toThrow(/legacy/)
+  })
+
+  it('skips malformed entries', () => {
+    const out = parseBuildEntries([{ subtitle: 'nope', downloadURL: 'x' }, { subtitle: 'build 5' }, entry(7, 'z')])
+    expect(out.map((b) => b.buildNumber)).toEqual([7])
+  })
+})
 
 describe('parseBuildNumber', () => {
   it('extracts number from full build id', () => {

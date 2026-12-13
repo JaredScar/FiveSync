@@ -334,7 +334,7 @@ export default function Dashboard({ onRefreshArtifact, onRefreshHistory }) {
           label="Latest Available"
           value={info.latestBuildNumber || (loading ? '…' : '—')}
           sub={
-            loading ? 'Checking runtime.fivem.net…'
+            loading ? 'Checking docs.fivem.net…'
             : info.error ? 'Feed unavailable'
             : isUpToDate ? 'Up to date ✓'
             : versionsBehind ? `${versionsBehind} version${versionsBehind !== 1 ? 's' : ''} behind`
