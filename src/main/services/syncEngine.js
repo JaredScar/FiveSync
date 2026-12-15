@@ -6,9 +6,10 @@ import { createRequire } from 'module'
 import axios from 'axios'
 import { getServer, getSchedule, updateServer, addUpdateHistory } from './db'
 import { pruneArchives, pruneOldestDirs } from './cacheMaintenance'
-import { resolveTargetBuild, parseBuildNumber, getBuildById } from './connector'
+import { resolveTargetBuild, parseBuildNumber, getBuildById, archiveFileName } from './connector'
+import { expectedServerBinary, findServerBinary, findTarArchive } from './artifactLayout'
 import { writeMarkerBuild } from './serverStatus'
-import { stopServerProcessForUpdate, startServerCommand } from './processControl'
+import { stopServerProcessForUpdate, startServerCommand, isServerProcessRunning } from './processControl'
 import { Buffer } from 'buffer'
 
 // Load 7zip-bin at runtime via createRequire so that Node resolves the package
@@ -93,7 +94,7 @@ export async function runSyncJob(serverId, onProgress, onLog, options = {}) {
     // of calling resolveTargetBuild which would just return the latest/pinned build.
     let targetBuild, mode
     if (options.targetBuild) {
-      const found = await getBuildById(options.targetBuild)
+      const found = await getBuildById(options.targetBuild, server.platform)
       if (!found)
         throw new Error(
           `Rollback target "${options.targetBuild}" was not found on the remote feed. ` +
@@ -139,7 +140,7 @@ export async function runSyncJob(serverId, onProgress, onLog, options = {}) {
     mkdirSync(stagingDir, { recursive: true })
 
     const downloadUrl = targetBuild.downloadUrl
-    const archivePath = join(cacheDir, `${targetBuild.buildId}.7z`)
+    const archivePath = join(cacheDir, archiveFileName(targetBuild))
 
     if (existsSync(archivePath)) {
       log(`Using cached archive: ${archivePath}`)
@@ -199,14 +200,32 @@ export async function runSyncJob(serverId, onProgress, onLog, options = {}) {
 
     if (job.cancelled) return { status: 'cancelled' }
 
+    let binary = findServerBinary(stagingDir, server.platform)
+    if (!binary) {
+      const tar = findTarArchive(stagingDir)
+      if (tar) {
+        log('Unpacking inner tar…')
+        await extractArchive(tar, stagingDir)
+        rmSync(tar, { force: true })
+        binary = findServerBinary(stagingDir, server.platform)
+      }
+    }
+    if (!binary) {
+      throw new Error(
+        `The archive does not contain ${expectedServerBinary(server.platform)}. The running server was left alone.`
+      )
+    }
+    log(`Archive contains ${expectedServerBinary(server.platform)}.`)
+
     // -----------------------------------------------------------------------
     // Step 3: Stop configured server process, then copy extracted files
     // -----------------------------------------------------------------------
     await stopServerProcessForUpdate(server, log)
     onProgress && onProgress(82)
 
+    let backupDir = null
     if (schedule?.backup_before_update) {
-      const backupDir = backupServerFolder(server, log)
+      backupDir = backupServerFolder(server, log)
       log(`Backup saved to ${backupDir}`)
     }
 
@@ -257,15 +276,26 @@ export async function runSyncJob(serverId, onProgress, onLog, options = {}) {
     const removed = pruneArchives(cacheDir, 2)
     if (removed.length) log(`Removed ${removed.length} old cached archive${removed.length === 1 ? '' : 's'}.`)
 
-    let restart = { started: false }
+    let restart = { started: false, running: false, attempted: false }
     if (schedule?.auto_restart) {
-      restart = startServerCommand(getServer(serverId) || server)
+      restart = { ...startServerCommand(getServer(serverId) || server), running: false, attempted: true }
       if (restart.started) {
         log(`Started server launcher: ${restart.path || 'configured command'} (spawn PID ${restart.pid ?? '—'}).`)
+        log('Waiting to confirm the server process is running…')
+        await new Promise((r) => setTimeout(r, 5000))
+        restart.running = isServerProcessRunning(getServer(serverId) || server)
+        if (restart.running) {
+          log('Server process is running.')
+        } else {
+          log('Launch failed: the server process is not running after launch.')
+          if (backupDir) log(`A backup of the previous files is at ${backupDir}`)
+        }
       } else if (restart.error) {
-        log(`Warning: could not start server launcher: ${restart.error}`)
+        log(`Launch failed: ${restart.error}`)
+        if (backupDir) log(`A backup of the previous files is at ${backupDir}`)
       } else if (restart.message) {
-        log(restart.message)
+        log(`Launch failed: ${restart.message}`)
+        if (backupDir) log(`A backup of the previous files is at ${backupDir}`)
       }
     } else {
       log('Auto-restart is off — left the server stopped.')
@@ -278,7 +308,8 @@ export async function runSyncJob(serverId, onProgress, onLog, options = {}) {
       status: 'success',
       build: targetBuild.buildId,
       previousBuild,
-      restart
+      restart,
+      backupDir
     }
   } catch (err) {
     const server = getServer(serverId)

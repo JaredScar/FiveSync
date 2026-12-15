@@ -25,6 +25,15 @@ describe('pruneArchives', () => {
     expect(existsSync(join(dir, '38435.7z'))).toBe(true)
     expect(existsSync(join(dir, 'notes.txt'))).toBe(true)
   })
+
+  it('prunes old linux archives the same way', () => {
+    for (const name of ['38000.tar.xz', '38790.tar.xz', '38435.tar.xz']) {
+      writeFileSync(join(dir, name), 'x')
+    }
+    const removed = pruneArchives(dir, 2)
+    expect(removed).toEqual(['38000.tar.xz'])
+    expect(existsSync(join(dir, '38790.tar.xz'))).toBe(true)
+  })
 })
 
 describe('pruneOldestDirs', () => {

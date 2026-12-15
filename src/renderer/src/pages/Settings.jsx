@@ -1,6 +1,16 @@
 import React, { useEffect, useState } from 'react'
 import { useStore } from '../store'
 
+function timeAgo(isoStr) {
+  if (!isoStr) return 'Not checked yet'
+  const diff = Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000)
+  if (Number.isNaN(diff) || diff < 0) return 'Not checked yet'
+  if (diff < 60) return 'Just now'
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`
+  return `${Math.floor(diff / 86400)}d ago`
+}
+
 export default function Settings({ onDeleteServer, onSaveSettings }) {
   const { servers, activeServerId, artifactInfo, setArtifactInfo, addToast } = useStore()
   const server = servers.find((s) => s.id === activeServerId) || servers[0]
@@ -33,6 +43,7 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
   const [processList, setProcessList] = useState([])
   const [loadingProcesses, setLoadingProcesses] = useState(false)
   const [processSearch, setProcessSearch] = useState('')
+  const [serverRunning, setServerRunning] = useState(null)
 
   useEffect(() => {
     if (!server) return
@@ -57,7 +68,15 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
       start_working_dir: server.start_working_dir || ''
     })
     loadArtifactInfo(server.id)
+    setServerRunning(null)
+    let cancelled = false
+    window.api.servers.scan(server.id).then((res) => {
+      if (!cancelled) setServerRunning(Boolean(res?.running) && !res?.error)
+    }).catch(() => {
+      if (!cancelled) setServerRunning(false)
+    })
     setConfirmDelete(false)
+    return () => { cancelled = true }
   }, [server?.id])
 
   async function loadArtifactInfo(serverId) {
@@ -135,6 +154,15 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
   }
 
   const info = artifactInfo[server.id] || {}
+  const docsOs = form.platform === 'linux' ? 'linux' : 'windows'
+  const docsBranch = form.artifact_channel === 'recommended' ? 'recommended' : 'latest'
+  const docsUrl = `https://docs.fivem.net/docs/server-download/?platform=legacy&os=${docsOs}&branch=${docsBranch}`
+  const targetLabel = info.targetChannel === 'recommended'
+    ? 'Recommended Build'
+    : info.targetChannel === 'pinned'
+      ? 'Pinned Build'
+      : 'Latest Build'
+  const serverStatus = serverRunning === null ? 'Checking…' : serverRunning ? 'Online' : 'Offline'
   const processQuery = processSearch.trim().toLowerCase()
   const filteredProcesses = processList
     .map((p, idx) => ({ ...p, idx }))
@@ -456,7 +484,7 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
                   value={form.pinned_build}
                   onChange={(e) => setForm((f) => ({ ...f, pinned_build: e.target.value }))}>
                   <option value="">— select a build —</option>
-                  {availableBuilds.map((b) => (
+                  {availableBuilds.filter((b) => (b.platform || 'windows') === (form.platform || 'windows')).map((b) => (
                     <option key={b.buildId} value={b.buildId}>
                       {b.buildNumber}{String(b.buildNumber) === String(server.current_build || '').split('-')[0] ? ' (current)' : ''}
                     </option>
@@ -546,7 +574,7 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
             {[
-              { label: 'Source URL', value: 'docs.fivem.net', link: 'https://docs.fivem.net/docs/server-download/?platform=legacy&os=windows&branch=latest' },
+              { label: 'Source URL', value: 'docs.fivem.net', link: docsUrl },
               { label: 'Current Channel', value: form.artifact_channel === 'recommended' ? 'Recommended' : form.artifact_channel },
               { label: 'Platform', value: form.platform === 'windows' ? 'Windows' : 'Linux' }
             ].map((row, i, arr) => (
@@ -580,9 +608,9 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
                 {[
                   { label: 'Current Build', value: server.current_build || 'Unknown' },
-                  { label: 'Latest Build', value: info.latestBuildNumber ? String(info.latestBuildNumber) : (info.error ? 'Error' : '—') },
-                  { label: 'Last Checked', value: info.error ? 'Failed' : '2 hours ago' },
-                  { label: 'Server Status', value: server.current_build ? 'Online' : 'Offline', color: server.current_build ? 'var(--green)' : 'var(--text-muted)' }
+                  { label: targetLabel, value: info.latestBuildNumber ? String(info.latestBuildNumber) : (info.error ? 'Error' : '—') },
+                  { label: 'Last Checked', value: info.error ? 'Failed' : timeAgo(info.checkedAt) },
+                  { label: 'Server Status', value: serverStatus, color: serverRunning ? 'var(--green)' : 'var(--text-muted)' }
                 ].map((row, i, arr) => (
                   <div key={row.label} style={{
                     display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -597,7 +625,7 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
           </div>
 
           <button
-            onClick={() => window.api.shell.open('https://docs.fivem.net/docs/server-download/?platform=legacy&os=windows&branch=latest')}
+            onClick={() => window.api.shell.open(docsUrl)}
             style={{
               display: 'flex', alignItems: 'center', gap: 6,
               background: 'var(--bg-input)', border: '1px solid var(--border)',

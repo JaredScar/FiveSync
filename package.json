@@ -54,6 +54,9 @@
       "out/**/*",
       "node_modules/7zip-bin/**/*"
     ],
+    "extraResources": [
+      { "from": "resources/tray.png", "to": "tray.png" }
+    ],
     "asarUnpack": [
       "node_modules/7zip-bin/**/*"
     ],

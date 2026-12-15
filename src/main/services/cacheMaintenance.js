@@ -2,7 +2,12 @@ import { readdirSync, rmSync, statSync } from 'fs'
 import { join } from 'path'
 import { parseBuildNumber } from './connector'
 
-/** Delete all but the newest `keep` .7z archives in a server cache directory. */
+function isArchive(name) {
+  const lower = name.toLowerCase()
+  return lower.endsWith('.7z') || lower.endsWith('.tar.xz') || lower.endsWith('.zip')
+}
+
+/** Delete all but the newest `keep` artifact archives in a server cache directory. */
 export function pruneArchives(cacheDir, keep = 2) {
   let names
   try {
@@ -11,7 +16,7 @@ export function pruneArchives(cacheDir, keep = 2) {
     return []
   }
   const ranked = names
-    .filter((name) => name.toLowerCase().endsWith('.7z'))
+    .filter(isArchive)
     .map((name) => ({ name, n: parseBuildNumber(name) ?? -1 }))
     .sort((a, b) => b.n - a.n)
   const removed = []

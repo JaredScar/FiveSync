@@ -4,7 +4,9 @@ import {
   compareBuildNumbers,
   parseBuildList,
   parseBuildEntries,
-  selectTargetBuild
+  selectTargetBuild,
+  archiveFileName,
+  buildsForPicker
 } from '../main/services/connector.js'
 
 const entry = (n, guid) => ({
@@ -68,6 +70,40 @@ describe('parseBuildList (docs.fivem.net)', () => {
     const picked = selectTargetBuild(builds, { update_mode: 'latest', artifact_channel: 'latest' })
     expect(picked.mode).toBe('latest')
     expect(picked.build.buildNumber).toBe(38790)
+  })
+
+  it('downloads the linux archive when the server platform is linux', () => {
+    const linux = (n, guid) => ({
+      displayName: 'fx.tar.xz',
+      subtitle: `build ${n}`,
+      downloadURL: `https://cfx-downloads.akamaized.net/prod/${guid}/fx.tar.xz`
+    })
+    const builds = parseBuildList(pageHtml({
+      latest: { windows: [entry(38790, 'a')], linux: [linux(38790, 'L'), linux(38435, 'R')] },
+      recommended: { windows: [entry(38435, 'c')], linux: [linux(38435, 'R')] }
+    }))
+    const windows = selectTargetBuild(builds, { platform: 'windows', artifact_channel: 'latest' })
+    const linuxLatest = selectTargetBuild(builds, { platform: 'linux', artifact_channel: 'latest' })
+    const linuxRecommended = selectTargetBuild(builds, { platform: 'linux', artifact_channel: 'recommended' })
+    expect(windows.build.downloadUrl).toContain('/server.7z')
+    expect(linuxLatest.build.downloadUrl).toContain('/fx.tar.xz')
+    expect(linuxLatest.build.buildNumber).toBe(38790)
+    expect(linuxRecommended.build.buildNumber).toBe(38435)
+    expect(archiveFileName(linuxLatest.build)).toBe('38790.tar.xz')
+    expect(archiveFileName(windows.build)).toBe('38790.7z')
+  })
+
+  it('keeps the recommended build in the picker even when it is older than the cap', () => {
+    const many = Array.from({ length: 45 }, (_, i) => ({
+      buildNumber: 40000 - i,
+      platform: 'linux',
+      recommended: false,
+      channel: 'latest'
+    }))
+    many.push({ buildNumber: 100, platform: 'linux', recommended: true, channel: 'recommended' })
+    const picked = buildsForPicker(many, 40)
+    expect(picked.some((b) => b.buildNumber === 100)).toBe(true)
+    expect(picked.filter((b) => b.platform === 'linux').length).toBe(41)
   })
 
   it('lets a pinned build override the channel', () => {

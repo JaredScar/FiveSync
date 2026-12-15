@@ -63,9 +63,31 @@ export function parseBuildEntries(entries, channel = 'latest') {
   return builds
 }
 
+function collectPlatform(legacy, platform) {
+  const recommendedNumbers = new Set(
+    parseBuildEntries(legacy.recommended?.[platform], 'recommended').map((b) => b.buildNumber)
+  )
+  const byNumber = new Map()
+  for (const channel of ['latest', 'recommended']) {
+    for (const b of parseBuildEntries(legacy[channel]?.[platform], channel)) {
+      const existing = byNumber.get(b.buildNumber)
+      if (!existing) {
+        byNumber.set(b.buildNumber, {
+          ...b,
+          platform,
+          recommended: recommendedNumbers.has(b.buildNumber)
+        })
+      } else if (recommendedNumbers.has(b.buildNumber)) {
+        existing.recommended = true
+      }
+    }
+  }
+  return [...byNumber.values()]
+}
+
 /**
- * Extract the Windows legacy (FiveM/RedM) build list from the docs page HTML.
- * Combines the "latest" and "recommended" branches, de-duplicated and sorted newest first.
+ * Windows and Linux legacy builds from the docs page.
+ * The same build number can exist for both platforms with different download URLs.
  * Exported for testing.
  */
 export function parseBuildList(html) {
@@ -73,21 +95,12 @@ export function parseBuildList(html) {
   const legacy = data?.props?.pageProps?.legacy
   if (!legacy) throw new Error('Unexpected response from docs.fivem.net (no legacy builds)')
 
-  const recommendedNumbers = new Set(
-    parseBuildEntries(legacy.recommended?.windows, 'recommended').map((b) => b.buildNumber)
-  )
-  const byNumber = new Map()
-  for (const channel of ['latest', 'recommended']) {
-    for (const b of parseBuildEntries(legacy[channel]?.windows, channel)) {
-      const existing = byNumber.get(b.buildNumber)
-      if (!existing) {
-        byNumber.set(b.buildNumber, { ...b, recommended: recommendedNumbers.has(b.buildNumber) })
-      } else if (recommendedNumbers.has(b.buildNumber)) {
-        existing.recommended = true
-      }
-    }
-  }
-  return [...byNumber.values()].sort((a, b) => b.buildNumber - a.buildNumber)
+  return [...collectPlatform(legacy, 'windows'), ...collectPlatform(legacy, 'linux')]
+    .sort((a, b) => b.buildNumber - a.buildNumber || a.platform.localeCompare(b.platform))
+}
+
+export function serverPlatform(server) {
+  return server?.platform === 'linux' ? 'linux' : 'windows'
 }
 
 /**
@@ -96,19 +109,44 @@ export function parseBuildList(html) {
  * other channel (including "optional") follows the newest latest build.
  */
 export function selectTargetBuild(builds, server) {
+  const platform = serverPlatform(server)
+  const pool = builds.filter((b) => (b.platform || 'windows') === platform)
   const mode = server?.update_mode || 'latest'
   if (mode === 'pinned') {
     const wanted = parseBuildNumber(server?.pinned_build)
-    const build = wanted === null ? null : builds.find((b) => b.buildNumber === wanted) || null
+    const build = wanted === null ? null : pool.find((b) => b.buildNumber === wanted) || null
     return { build, mode: 'pinned' }
   }
   if (server?.artifact_channel === 'recommended') {
-    return { build: builds.find((b) => b.recommended) || null, mode: 'recommended' }
+    return { build: pool.find((b) => b.recommended) || null, mode: 'recommended' }
   }
   return {
-    build: builds.find((b) => b.channel === 'latest') || builds[0] || null,
+    build: pool.find((b) => b.channel === 'latest') || pool[0] || null,
     mode: 'latest'
   }
+}
+
+/** Newest builds per platform, always keeping the recommended one, for the pin dropdown. */
+export function buildsForPicker(builds, keep = 40) {
+  const picked = []
+  for (const platform of ['windows', 'linux']) {
+    const group = builds
+      .filter((b) => (b.platform || 'windows') === platform)
+      .sort((a, b) => b.buildNumber - a.buildNumber)
+    const chosen = new Map()
+    for (const build of group.filter((b) => b.recommended)) chosen.set(build.buildNumber, build)
+    for (const build of group.filter((b) => !b.recommended).slice(0, keep)) chosen.set(build.buildNumber, build)
+    picked.push(...chosen.values())
+  }
+  return picked.sort((a, b) => b.buildNumber - a.buildNumber || a.platform.localeCompare(b.platform))
+}
+
+/** Cache file name for a build, keeping .7z / .tar.xz / .zip from the download URL. */
+export function archiveFileName(build) {
+  const leaf = decodeURIComponent(String(build?.downloadUrl || '').split('/').pop()?.split('?')[0] || '')
+  const lower = leaf.toLowerCase()
+  const ext = lower.endsWith('.tar.xz') ? '.tar.xz' : lower.endsWith('.zip') ? '.zip' : '.7z'
+  return `${build.buildNumber}${ext}`
 }
 
 export async function fetchRemoteBuildList() {
@@ -121,12 +159,13 @@ export async function getLatestBuild() {
   return builds.length > 0 ? builds[0] : null
 }
 
-export async function getBuildById(buildId) {
+export async function getBuildById(buildId, platform = 'windows') {
   const builds = await fetchRemoteBuildList()
   // Match on build number so legacy ids ("38000-<git sha>") still resolve.
   const wanted = parseBuildNumber(buildId)
   if (wanted === null) return null
-  return builds.find((b) => b.buildNumber === wanted) || null
+  const os = platform === 'linux' ? 'linux' : 'windows'
+  return builds.find((b) => b.buildNumber === wanted && (b.platform || 'windows') === os) || null
 }
 
 export function parseBuildNumber(buildId) {

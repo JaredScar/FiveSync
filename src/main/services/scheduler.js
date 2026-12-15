@@ -75,7 +75,13 @@ export async function runScheduledSync(serverId) {
     notifyRenderer({ type: 'sync-complete', serverId, result })
     if (result?.status === 'success') {
       const build = String(result.build || '').split('-')[0]
-      notifyDesktop('FiveSync', `${name} updated to build ${build}.`)
+      const launchFailed = Boolean(result.restart?.attempted) && result.restart.running === false
+      if (launchFailed) {
+        const backup = result.backupDir ? ` Backup: ${result.backupDir}` : ''
+        notifyDesktop('FiveSync', `${name} updated to build ${build}, but the server did not come back.${backup}`)
+      } else {
+        notifyDesktop('FiveSync', `${name} updated to build ${build}.`)
+      }
     }
     return result
   } catch (err) {

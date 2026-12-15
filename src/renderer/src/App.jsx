@@ -44,7 +44,14 @@ export default function App() {
       // the old build number.
       await loadServers()
       if (result?.status === 'success') {
-        addToast({ type: 'success', message: `Updated to build ${result.build?.split('-')[0]}` })
+        const build = result.build?.split('-')[0]
+        const launchFailed = Boolean(result.restart?.attempted) && result.restart.running === false
+        if (launchFailed) {
+          const backup = result.backupDir ? ` Backup: ${result.backupDir}` : ''
+          addToast({ type: 'error', message: `Updated to build ${build}, but the server did not come back.${backup}` })
+        } else {
+          addToast({ type: 'success', message: `Updated to build ${build}` })
+        }
         await refreshArtifact(serverId)
         refreshHistory(serverId)
       } else if (result?.status === 'up_to_date') {

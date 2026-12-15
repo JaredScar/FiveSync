@@ -9,7 +9,7 @@ import {
   upsertSchedule,
   getUpdateHistory
 } from './db'
-import { fetchRemoteBuildList, compareBuildNumbers, resolveTargetBuild, BUILDS_URL } from './connector'
+import { fetchRemoteBuildList, compareBuildNumbers, resolveTargetBuild, buildsForPicker, BUILDS_URL } from './connector'
 import { runSyncJob, getActiveJob, cancelJob } from './syncEngine'
 import { refreshServerSchedule } from './scheduler'
 import { detectInstalledBuild, isServerProcessRunning } from './serverStatus'
@@ -143,7 +143,7 @@ export function registerIpcHandlers() {
   ipcMain.handle('artifact:builds', async () => {
     try {
       const builds = await fetchRemoteBuildList()
-      return { builds: builds.slice(0, 50) }
+      return { builds: buildsForPicker(builds) }
     } catch (err) {
       return { error: err.message, builds: [] }
     }
