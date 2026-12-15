@@ -1,10 +1,11 @@
 import { app } from 'electron'
-import { join } from 'path'
+import { join, relative, sep } from 'path'
 import { createWriteStream, mkdirSync, existsSync, rmSync, cpSync } from 'fs'
 import { execFile } from 'child_process'
 import { createRequire } from 'module'
 import axios from 'axios'
-import { getServer, updateServer, addUpdateHistory } from './db'
+import { getServer, getSchedule, updateServer, addUpdateHistory } from './db'
+import { pruneArchives, pruneOldestDirs } from './cacheMaintenance'
 import { resolveTargetBuild, parseBuildNumber, getBuildById } from './connector'
 import { writeMarkerBuild } from './serverStatus'
 import { stopServerProcessForUpdate, startServerCommand } from './processControl'
@@ -84,7 +85,8 @@ export async function runSyncJob(serverId, onProgress, onLog, options = {}) {
     if (!server) throw new Error('Server not found')
     if (!server.path) throw new Error('Server path is not configured')
 
-    log(`Starting sync for "${server.name}" (mode: ${server.update_mode || 'latest'})...`)
+    const schedule = getSchedule(serverId)
+    log(`Starting sync for "${server.name}" (mode: ${server.update_mode || 'latest'}, channel: ${server.artifact_channel || 'latest'})...`)
     onProgress && onProgress(5)
 
     // When a specific targetBuild is supplied (rollback), look it up directly instead
@@ -112,25 +114,13 @@ export async function runSyncJob(serverId, onProgress, onLog, options = {}) {
     const currentBuildNum = parseBuildNumber(server.current_build)
     const targetBuildNum = parseBuildNumber(targetBuild.buildId)
 
-    if (
+    const sameBuild = currentBuildNum !== null && currentBuildNum === targetBuildNum
+    const aheadOfTarget = currentBuildNum !== null && currentBuildNum > targetBuildNum
+    const alreadyThere =
       !options.force &&
-      mode === 'latest' &&
-      currentBuildNum !== null &&
-      currentBuildNum >= targetBuildNum
-    ) {
-      log('Server is already up to date.')
-      onProgress && onProgress(100)
-      activeJobs.delete(serverId)
-      return { status: 'up_to_date', build: server.current_build }
-    }
-
-    if (
-      !options.force &&
-      mode === 'pinned' &&
-      server.current_build &&
-      parseBuildNumber(server.current_build) === targetBuildNum
-    ) {
-      log('Server is already on the pinned build.')
+      (mode === 'latest' ? sameBuild || aheadOfTarget : sameBuild)
+    if (alreadyThere) {
+      log(mode === 'latest' ? 'Server is already up to date.' : `Server is already on the ${mode} build.`)
       onProgress && onProgress(100)
       activeJobs.delete(serverId)
       return { status: 'up_to_date', build: server.current_build }
@@ -215,6 +205,11 @@ export async function runSyncJob(serverId, onProgress, onLog, options = {}) {
     await stopServerProcessForUpdate(server, log)
     onProgress && onProgress(82)
 
+    if (schedule?.backup_before_update) {
+      const backupDir = backupServerFolder(server, log)
+      log(`Backup saved to ${backupDir}`)
+    }
+
     log(`Applying update to server directory: ${server.path}`)
     onProgress && onProgress(85)
 
@@ -259,13 +254,21 @@ export async function runSyncJob(serverId, onProgress, onLog, options = {}) {
 
     log(`✓ Update complete! Server is now on build ${targetBuild.buildId.split('-')[0]}.`)
 
-    const restart = startServerCommand(getServer(serverId) || server)
-    if (restart.started) {
-      log(`Started server launcher: ${restart.path || 'configured command'} (spawn PID ${restart.pid ?? '—'}).`)
-    } else if (restart.error) {
-      log(`Warning: could not start server launcher: ${restart.error}`)
-    } else if (restart.message) {
-      log(restart.message)
+    const removed = pruneArchives(cacheDir, 2)
+    if (removed.length) log(`Removed ${removed.length} old cached archive${removed.length === 1 ? '' : 's'}.`)
+
+    let restart = { started: false }
+    if (schedule?.auto_restart) {
+      restart = startServerCommand(getServer(serverId) || server)
+      if (restart.started) {
+        log(`Started server launcher: ${restart.path || 'configured command'} (spawn PID ${restart.pid ?? '—'}).`)
+      } else if (restart.error) {
+        log(`Warning: could not start server launcher: ${restart.error}`)
+      } else if (restart.message) {
+        log(restart.message)
+      }
+    } else {
+      log('Auto-restart is off — left the server stopped.')
     }
 
     onProgress && onProgress(100)
@@ -296,6 +299,25 @@ export async function runSyncJob(serverId, onProgress, onLog, options = {}) {
     activeJobs.delete(serverId)
     throw err
   }
+}
+
+function backupServerFolder(server, log) {
+  const root = join(app.getPath('userData'), 'backups', String(server.id))
+  mkdirSync(root, { recursive: true })
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const build = parseBuildNumber(server.current_build) || 'unknown'
+  const dest = join(root, `${stamp}-build-${build}`)
+  log('Backing up the server folder (skipping cache/)…')
+  cpSync(server.path, dest, {
+    recursive: true,
+    force: true,
+    filter: (src) => {
+      const rel = relative(server.path, src)
+      return rel !== 'cache' && !rel.startsWith(`cache${sep}`)
+    }
+  })
+  pruneOldestDirs(root, 2)
+  return dest
 }
 
 function buildAuthHeaders(server) {

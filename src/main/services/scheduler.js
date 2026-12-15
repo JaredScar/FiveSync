@@ -1,6 +1,9 @@
 import cron from 'node-cron'
-import { getServers, getSchedule } from './db'
-import { runSyncJob } from './syncEngine'
+import { getServers, getServer, getSchedule, markScheduleRan } from './db'
+import { runSyncJob, getActiveJob } from './syncEngine'
+import { isScheduleDue } from './scheduleTime'
+import { syncOsTask, removeOsTask } from './windowsTasks'
+import { notifyDesktop } from './desktopNotify'
 
 const scheduledTasks = new Map()
 let getMainWindowFn = null
@@ -28,28 +31,58 @@ export function refreshServerSchedule(serverId) {
   }
 
   const schedule = getSchedule(serverId)
+  syncOsTask(serverId, schedule).catch((err) => {
+    console.error(`Failed to update Windows task for server ${serverId}:`, err.message)
+  })
   if (!schedule || !schedule.enabled) return
 
   const cronExpr = buildCronExpression(schedule)
   if (!cronExpr) return
 
   try {
-    const task = cron.schedule(cronExpr, async () => {
-      notifyRenderer({ type: 'sync-started', serverId })
-      try {
-        const result = await runSyncJob(
-          serverId,
-          (pct) => notifyRenderer({ type: 'sync-progress', serverId, progress: pct }),
-          (line) => notifyRenderer({ type: 'sync-log', serverId, line })
-        )
-        notifyRenderer({ type: 'sync-complete', serverId, result })
-      } catch (err) {
-        notifyRenderer({ type: 'sync-error', serverId, error: err.message })
-      }
+    const task = cron.schedule(cronExpr, () => {
+      runScheduledSync(serverId)
     })
     scheduledTasks.set(serverId, task)
   } catch (e) {
     console.error(`Failed to schedule server ${serverId}:`, e.message)
+  }
+}
+
+export async function runDueSyncs() {
+  for (const server of getServers()) {
+    const schedule = getSchedule(server.id)
+    if (!isScheduleDue(schedule)) continue
+    await runScheduledSync(server.id)
+  }
+}
+
+export async function runScheduledSync(serverId) {
+  if (getActiveJob(serverId)) return { status: 'skipped' }
+  const server = getServer(serverId)
+  const name = server?.name || `Server ${serverId}`
+  // Record the slot before the download so a second trigger (cron + catch-up,
+  // or a Windows task while the app is already open) does not start another job.
+  markScheduleRan(serverId)
+  notifyRenderer({ type: 'sync-started', serverId })
+  notifyRenderer({ type: 'sync-progress', serverId, progress: 0 })
+  try {
+    const result = await runSyncJob(
+      serverId,
+      (pct) => notifyRenderer({ type: 'sync-progress', serverId, progress: pct }),
+      (line) => notifyRenderer({ type: 'sync-log', serverId, line })
+    )
+    notifyRenderer({ type: 'sync-complete', serverId, result })
+    if (result?.status === 'success') {
+      const build = String(result.build || '').split('-')[0]
+      notifyDesktop('FiveSync', `${name} updated to build ${build}.`)
+    }
+    return result
+  } catch (err) {
+    if (/already running/i.test(err.message || '')) return { status: 'skipped' }
+    notifyRenderer({ type: 'sync-error', serverId, error: err.message })
+    notifyDesktop('FiveSync update failed', `${name}: ${err.message}`)
+    return { status: 'error', error: err.message }
   }
 }
 
@@ -83,9 +116,18 @@ function buildCronExpression(schedule) {
 
 function notifyRenderer(payload) {
   const win = getMainWindowFn && getMainWindowFn()
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('scheduler-event', payload)
+  if (!win || win.isDestroyed()) return
+  const { serverId } = payload
+  if (payload.type === 'sync-progress') {
+    win.webContents.send('sync-progress', { serverId, progress: payload.progress })
+  } else if (payload.type === 'sync-log') {
+    win.webContents.send('sync-log', { serverId, line: payload.line })
+  } else if (payload.type === 'sync-complete') {
+    win.webContents.send('sync-complete', { serverId, result: payload.result })
+  } else if (payload.type === 'sync-error') {
+    win.webContents.send('sync-error', { serverId, error: payload.error })
   }
+  win.webContents.send('scheduler-event', payload)
 }
 
 export function stopAllSchedules() {
@@ -94,3 +136,5 @@ export function stopAllSchedules() {
   }
   scheduledTasks.clear()
 }
+
+export { removeOsTask }

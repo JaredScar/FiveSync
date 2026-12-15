@@ -16,6 +16,8 @@ let testDir
 beforeEach(async () => {
   testDir = join(tmpdir(), 'fivesync-test-' + process.pid)
   mkdirSync(testDir, { recursive: true })
+  process.env.FIVESYNC_USER_DATA = testDir
+  delete globalThis.__fivesyncDb
   // Re-import to reset module state between tests
   vi.resetModules()
   db = await import('../main/services/db.js')
@@ -23,6 +25,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  delete process.env.FIVESYNC_USER_DATA
   if (existsSync(testDir)) {
     rmSync(testDir, { recursive: true, force: true })
   }
@@ -84,6 +87,16 @@ describe('Schedule CRUD', () => {
     expect(sched).not.toBeNull()
     expect(sched.enabled).toBe(false)
     expect(sched.schedule_type).toBe('weekly')
+    expect(sched.auto_restart).toBe(true)
+  })
+
+  it('keeps last_run_at when the schedule form is saved', () => {
+    const s = db.createServer({ name: 'S', path: '/s' })
+    db.markScheduleRan(s.id, '2026-12-01T03:00:00.000Z')
+    db.upsertSchedule(s.id, { enabled: true, schedule_type: 'daily', update_time: '04:00', auto_restart: false })
+    const sched = db.getSchedule(s.id)
+    expect(sched.last_run_at).toBe('2026-12-01T03:00:00.000Z')
+    expect(sched.auto_restart).toBe(false)
   })
 
   it('upsertSchedule updates an existing schedule', () => {

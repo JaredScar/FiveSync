@@ -73,13 +73,42 @@ export function parseBuildList(html) {
   const legacy = data?.props?.pageProps?.legacy
   if (!legacy) throw new Error('Unexpected response from docs.fivem.net (no legacy builds)')
 
+  const recommendedNumbers = new Set(
+    parseBuildEntries(legacy.recommended?.windows, 'recommended').map((b) => b.buildNumber)
+  )
   const byNumber = new Map()
   for (const channel of ['latest', 'recommended']) {
     for (const b of parseBuildEntries(legacy[channel]?.windows, channel)) {
-      if (!byNumber.has(b.buildNumber)) byNumber.set(b.buildNumber, b)
+      const existing = byNumber.get(b.buildNumber)
+      if (!existing) {
+        byNumber.set(b.buildNumber, { ...b, recommended: recommendedNumbers.has(b.buildNumber) })
+      } else if (recommendedNumbers.has(b.buildNumber)) {
+        existing.recommended = true
+      }
     }
   }
   return [...byNumber.values()].sort((a, b) => b.buildNumber - a.buildNumber)
+}
+
+/**
+ * Pick the build a server should install.
+ * Pinned mode wins. Otherwise Recommended follows the stable build and every
+ * other channel (including "optional") follows the newest latest build.
+ */
+export function selectTargetBuild(builds, server) {
+  const mode = server?.update_mode || 'latest'
+  if (mode === 'pinned') {
+    const wanted = parseBuildNumber(server?.pinned_build)
+    const build = wanted === null ? null : builds.find((b) => b.buildNumber === wanted) || null
+    return { build, mode: 'pinned' }
+  }
+  if (server?.artifact_channel === 'recommended') {
+    return { build: builds.find((b) => b.recommended) || null, mode: 'recommended' }
+  }
+  return {
+    build: builds.find((b) => b.channel === 'latest') || builds[0] || null,
+    mode: 'latest'
+  }
 }
 
 export async function fetchRemoteBuildList() {
@@ -114,18 +143,23 @@ export function compareBuildNumbers(localBuild, remoteBuild) {
 }
 
 export async function resolveTargetBuild(server) {
-  const mode = server.update_mode || 'latest'
+  const builds = await fetchRemoteBuildList()
+  const { build, mode } = selectTargetBuild(builds, server)
 
   if (mode === 'pinned') {
-    if (!server.pinned_build)
+    if (!server?.pinned_build)
       throw new Error('Pinned mode selected but no pinned build specified')
-    const build = await getBuildById(server.pinned_build)
     if (!build)
       throw new Error(`Pinned build "${server.pinned_build}" not found on remote feed`)
-    return { build, mode: 'pinned' }
+    return { build, mode }
   }
 
-  const latest = await getLatestBuild()
-  if (!latest) throw new Error('Could not fetch remote build list')
-  return { build: latest, mode: 'latest' }
+  if (!build) {
+    throw new Error(
+      mode === 'recommended'
+        ? 'No recommended build found on docs.fivem.net'
+        : 'Could not fetch remote build list'
+    )
+  }
+  return { build, mode }
 }

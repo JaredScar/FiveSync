@@ -331,12 +331,13 @@ export default function Dashboard({ onRefreshArtifact, onRefreshHistory }) {
           }
         />
         <StatCard
-          label="Latest Available"
+          label={info.targetChannel === 'recommended' ? 'Recommended Build' : info.targetChannel === 'pinned' ? 'Pinned Build' : 'Latest Available'}
           value={info.latestBuildNumber || (loading ? '…' : '—')}
           sub={
             loading ? 'Checking docs.fivem.net…'
             : info.error ? 'Feed unavailable'
             : isUpToDate ? 'Up to date ✓'
+            : info.comparison < 0 && info.targetChannel === 'recommended' ? 'Newer than recommended'
             : versionsBehind ? `${versionsBehind} version${versionsBehind !== 1 ? 's' : ''} behind`
             : '—'
           }

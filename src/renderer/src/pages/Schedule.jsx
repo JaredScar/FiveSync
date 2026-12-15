@@ -105,7 +105,7 @@ export default function Schedule() {
             <div>
               <div style={{ fontSize: 14, fontWeight: 600 }}>Update Schedule</div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                Choose how often to check for updates
+                Missed runs catch up when FiveSync opens. The installed app also registers a Windows task so it can start at this time.
               </div>
             </div>
             <label className="toggle">

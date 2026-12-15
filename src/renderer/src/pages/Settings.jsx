@@ -414,7 +414,7 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
               <option value="latest">Latest</option>
               <option value="optional">Optional</option>
             </select>
-            <span className="field-hint">Choose which artifact channel to follow for updates</span>
+            <span className="field-hint">Recommended installs the stable build. Latest installs the newest build. Optional follows Latest.</span>
           </div>
 
           <div className="field">

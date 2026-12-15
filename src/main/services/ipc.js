@@ -9,7 +9,7 @@ import {
   upsertSchedule,
   getUpdateHistory
 } from './db'
-import { getLatestBuild, fetchRemoteBuildList, compareBuildNumbers, BUILDS_URL } from './connector'
+import { fetchRemoteBuildList, compareBuildNumbers, resolveTargetBuild, BUILDS_URL } from './connector'
 import { runSyncJob, getActiveJob, cancelJob } from './syncEngine'
 import { refreshServerSchedule } from './scheduler'
 import { detectInstalledBuild, isServerProcessRunning } from './serverStatus'
@@ -37,6 +37,7 @@ export function registerIpcHandlers() {
 
   ipcMain.handle('servers:delete', async (_, id) => {
     deleteServer(id)
+    refreshServerSchedule(id)
     return { success: true }
   })
 
@@ -54,19 +55,17 @@ export function registerIpcHandlers() {
         }
       }
 
-      const latest = await getLatestBuild()
-      if (!latest) return {
-        error: 'Could not find any builds on docs.fivem.net',
-        currentBuild: server.current_build
-      }
-
-      const diff = compareBuildNumbers(server.current_build, latest.buildId)
+      const { build, mode } = await resolveTargetBuild(server)
+      const diff = compareBuildNumbers(server.current_build, build.buildId)
+      const upToDate = diff !== null && (mode === 'latest' ? diff <= 0 : diff === 0)
       return {
         currentBuild: server.current_build,
-        latestBuild: latest.buildId,
-        latestBuildNumber: latest.buildNumber,
-        versionsBehind: diff !== null ? Math.max(0, diff) : null,
-        upToDate: diff !== null ? diff <= 0 : false,
+        latestBuild: build.buildId,
+        latestBuildNumber: build.buildNumber,
+        targetChannel: mode,
+        comparison: diff,
+        versionsBehind: diff === null || upToDate ? (diff === null ? null : 0) : Math.abs(diff),
+        upToDate,
         checkedAt: new Date().toISOString(),
         feedUrl: BUILDS_URL
       }

@@ -29,6 +29,17 @@ function load() {
     }
   }
   if (!store.data.nextId) store.data.nextId = { servers: 1, schedules: 1, history: 1 }
+  // The auto-restart toggle used to be stored but ignored, and updates always
+  // restarted the server. Treat untouched schedules as opted in, once.
+  let migrated = false
+  for (const sched of store.data.schedules || []) {
+    if (!sched.restart_migrated) {
+      sched.auto_restart = true
+      sched.restart_migrated = true
+      migrated = true
+    }
+  }
+  if (migrated) save()
   return store.data
 }
 
@@ -52,7 +63,7 @@ function nextId(table) {
 
 export function initDb() {
   const store = shared()
-  const userDataPath = app.getPath('userData')
+  const userDataPath = process.env.FIVESYNC_USER_DATA || app.getPath('userData')
   mkdirSync(userDataPath, { recursive: true })
   store.path = join(userDataPath, 'fivesync.json')
   store.data = null
@@ -102,8 +113,10 @@ export function createServer(data) {
     schedule_type: 'weekly',
     days: JSON.stringify(['mon', 'wed', 'fri']),
     update_time: '03:00',
-    auto_restart: false,
-    backup_before_update: false
+    auto_restart: true,
+    restart_migrated: true,
+    backup_before_update: false,
+    last_run_at: null
   })
   save()
   return server
@@ -135,8 +148,17 @@ export function getSchedule(serverId) {
   return db().schedules.find((s) => s.server_id === serverId) || null
 }
 
+export function markScheduleRan(serverId, when = new Date().toISOString()) {
+  const sched = getSchedule(serverId)
+  if (!sched) return null
+  sched.last_run_at = when
+  save()
+  return sched
+}
+
 export function upsertSchedule(serverId, data) {
   const idx = db().schedules.findIndex((s) => s.server_id === serverId)
+  const prev = idx === -1 ? null : db().schedules[idx]
   const record = {
     server_id: serverId,
     enabled: !!data.enabled,
@@ -144,7 +166,9 @@ export function upsertSchedule(serverId, data) {
     days: typeof data.days === 'string' ? data.days : JSON.stringify(data.days || ['mon', 'wed', 'fri']),
     update_time: data.update_time || '03:00',
     auto_restart: !!data.auto_restart,
-    backup_before_update: !!data.backup_before_update
+    restart_migrated: true,
+    backup_before_update: !!data.backup_before_update,
+    last_run_at: data.last_run_at !== undefined ? data.last_run_at : (prev?.last_run_at || null)
   }
   if (idx === -1) {
     const id = nextId('schedules')

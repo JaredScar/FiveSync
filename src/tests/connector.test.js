@@ -3,7 +3,8 @@ import {
   parseBuildNumber,
   compareBuildNumbers,
   parseBuildList,
-  parseBuildEntries
+  parseBuildEntries,
+  selectTargetBuild
 } from '../main/services/connector.js'
 
 const entry = (n, guid) => ({
@@ -47,6 +48,33 @@ describe('parseBuildList (docs.fivem.net)', () => {
 
   it('throws when legacy builds are missing', () => {
     expect(() => parseBuildList(pageHtml(undefined))).toThrow(/legacy/)
+  })
+
+  it('marks the recommended build even when it is also in the latest list', () => {
+    const builds = parseBuildList(pageHtml(legacy))
+    expect(builds.find((b) => b.buildNumber === 38435).recommended).toBe(true)
+    expect(builds.find((b) => b.buildNumber === 38790).recommended).toBe(false)
+  })
+
+  it('follows the recommended channel instead of the newest build', () => {
+    const builds = parseBuildList(pageHtml(legacy))
+    const picked = selectTargetBuild(builds, { update_mode: 'latest', artifact_channel: 'recommended' })
+    expect(picked.mode).toBe('recommended')
+    expect(picked.build.buildNumber).toBe(38435)
+  })
+
+  it('follows the newest build on the latest channel', () => {
+    const builds = parseBuildList(pageHtml(legacy))
+    const picked = selectTargetBuild(builds, { update_mode: 'latest', artifact_channel: 'latest' })
+    expect(picked.mode).toBe('latest')
+    expect(picked.build.buildNumber).toBe(38790)
+  })
+
+  it('lets a pinned build override the channel', () => {
+    const builds = parseBuildList(pageHtml(legacy))
+    const picked = selectTargetBuild(builds, { update_mode: 'pinned', pinned_build: '38788', artifact_channel: 'recommended' })
+    expect(picked.mode).toBe('pinned')
+    expect(picked.build.buildNumber).toBe(38788)
   })
 
   it('skips malformed entries', () => {

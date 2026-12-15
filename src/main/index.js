@@ -3,7 +3,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { initDb } from './services/db'
 import { registerIpcHandlers } from './services/ipc'
-import { initScheduler } from './services/scheduler'
+import { initScheduler, runDueSyncs } from './services/scheduler'
 import { initAutoUpdater, startAppUpdateChecks } from './services/autoUpdater'
 
 let mainWindow
@@ -29,6 +29,8 @@ function createWindow() {
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()
     startAppUpdateChecks()
+    // Runs a schedule whose time passed while FiveSync was closed.
+    runDueSyncs().catch((err) => console.error('Catch-up sync failed:', err.message))
   })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -42,6 +44,21 @@ function createWindow() {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
 }
+
+const hasLock = !app.isPackaged || app.requestSingleInstanceLock()
+if (!hasLock) {
+  app.quit()
+} else {
+  if (app.isPackaged) {
+    app.on('second-instance', () => {
+      if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore()
+        mainWindow.show()
+        mainWindow.focus()
+      }
+      runDueSyncs().catch((err) => console.error('Scheduled launch failed:', err.message))
+    })
+  }
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.fivesync.app')
@@ -64,3 +81,4 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
+}
