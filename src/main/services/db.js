@@ -2,32 +2,46 @@ import { app } from 'electron'
 import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
 
-let dbPath
-let _db = null
+// The main bundle currently includes this module twice. Keep the file path and
+// parsed data on globalThis so both copies read and write the same database.
+function shared() {
+  if (!globalThis.__fivesyncDb) {
+    globalThis.__fivesyncDb = { path: undefined, data: null }
+  }
+  return globalThis.__fivesyncDb
+}
+
+function emptyDb() {
+  return { servers: [], schedules: [], history: [], nextId: { servers: 1, schedules: 1, history: 1 } }
+}
 
 function load() {
-  if (!existsSync(dbPath)) {
-    _db = { servers: [], schedules: [], history: [], nextId: { servers: 1, schedules: 1, history: 1 } }
+  const store = shared()
+  if (!existsSync(store.path)) {
+    store.data = emptyDb()
     save()
   } else {
     try {
-      _db = JSON.parse(readFileSync(dbPath, 'utf8'))
+      store.data = JSON.parse(readFileSync(store.path, 'utf8'))
     } catch {
-      _db = { servers: [], schedules: [], history: [], nextId: { servers: 1, schedules: 1, history: 1 } }
+      store.data = emptyDb()
       save()
     }
   }
-  if (!_db.nextId) _db.nextId = { servers: 1, schedules: 1, history: 1 }
-  return _db
+  if (!store.data.nextId) store.data.nextId = { servers: 1, schedules: 1, history: 1 }
+  return store.data
 }
 
 function save() {
-  writeFileSync(dbPath, JSON.stringify(_db, null, 2), 'utf8')
+  const store = shared()
+  writeFileSync(store.path, JSON.stringify(store.data, null, 2), 'utf8')
 }
 
 function db() {
-  if (!_db) load()
-  return _db
+  const store = shared()
+  if (!store.path) initDb()
+  if (!store.data) load()
+  return store.data
 }
 
 function nextId(table) {
@@ -37,10 +51,12 @@ function nextId(table) {
 }
 
 export function initDb() {
+  const store = shared()
   const userDataPath = app.getPath('userData')
   mkdirSync(userDataPath, { recursive: true })
-  dbPath = join(userDataPath, 'fivesync.json')
-  load()
+  store.path = join(userDataPath, 'fivesync.json')
+  store.data = null
+  return load()
 }
 
 export function getServers() {
@@ -108,9 +124,10 @@ export function updateServer(id, data) {
 }
 
 export function deleteServer(id) {
-  _db.servers = _db.servers.filter((s) => s.id !== id)
-  _db.schedules = _db.schedules.filter((s) => s.server_id !== id)
-  _db.history = _db.history.filter((h) => h.server_id !== id)
+  const data = db()
+  data.servers = data.servers.filter((s) => s.id !== id)
+  data.schedules = data.schedules.filter((s) => s.server_id !== id)
+  data.history = data.history.filter((h) => h.server_id !== id)
   save()
 }
 

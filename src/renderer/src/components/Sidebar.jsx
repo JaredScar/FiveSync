@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { useStore } from '../store'
 
 const IconDashboard = () => (
@@ -49,7 +49,24 @@ const IconChevron = ({ open }) => (
 )
 
 export default function Sidebar({ currentPage, onNavigate }) {
-  const { servers, activeServerId, setActiveServerId, syncState, setShowAddServer } = useStore()
+  const { servers, activeServerId, setActiveServerId, setShowAddServer } = useStore()
+  const [appVersion, setAppVersion] = useState('')
+  const [updateStatus, setUpdateStatus] = useState('Checking…')
+
+  useEffect(() => {
+    window.api.appUpdate.version().then((version) => {
+      if (version) setAppVersion(version)
+    })
+    const unsub = window.api.on('app-update-event', (event) => {
+      if (event.type === 'checking-for-update') setUpdateStatus('Checking…')
+      else if (event.type === 'update-not-available') setUpdateStatus('Up to date')
+      else if (event.type === 'update-available') setUpdateStatus(`Downloading v${event.version}`)
+      else if (event.type === 'download-progress') setUpdateStatus(`Downloading ${event.percent}%`)
+      else if (event.type === 'update-downloaded') setUpdateStatus('Restart to install')
+      else if (event.type === 'update-error') setUpdateStatus('Update check failed')
+    })
+    return () => unsub && unsub()
+  }, [])
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
@@ -81,9 +98,13 @@ export default function Sidebar({ currentPage, onNavigate }) {
             </svg>
           </div>
           <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.2 }}>FiveM</div>
-            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--green)', lineHeight: 1.2 }}>Updater</div>
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 1 }}>v1.0.0</div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.2 }}>FiveSync</div>
+            <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 1 }}>
+              {appVersion ? `v${appVersion}` : '…'}
+            </div>
+            <div style={{ fontSize: 10, color: updateStatus === 'Up to date' ? 'var(--green)' : 'var(--text-muted)', marginTop: 1, lineHeight: 1.3 }}>
+              {updateStatus}
+            </div>
           </div>
         </div>
       </div>

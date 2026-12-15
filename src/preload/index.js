@@ -37,6 +37,7 @@ const api = {
     list: () => ipcRenderer.invoke('processes:list')
   },
   appUpdate: {
+    version: () => ipcRenderer.invoke('app-update:version'),
     check: () => ipcRenderer.invoke('app-update:check'),
     download: () => ipcRenderer.invoke('app-update:download'),
     install: () => ipcRenderer.invoke('app-update:install')

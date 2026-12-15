@@ -18,10 +18,9 @@ export function initAutoUpdater(getWindowFn) {
 
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
-
-  if (app.isPackaged) {
-    autoUpdater.setFeedURL(FEED)
-  }
+  // Dev builds are unpackaged, so electron-updater skips checks unless this is set.
+  autoUpdater.forceDevUpdateConfig = !app.isPackaged
+  autoUpdater.setFeedURL(FEED)
 
   autoUpdater.on('checking-for-update', () => {
     notify({ type: 'checking-for-update' })
@@ -48,6 +47,7 @@ export function initAutoUpdater(getWindowFn) {
     notify({ type: 'update-error', message: err.message })
   })
 
+  ipcMain.handle('app-update:version', () => app.getVersion())
   ipcMain.handle('app-update:check', () => checkForAppUpdates())
 
   ipcMain.handle('app-update:download', async () => {
@@ -64,10 +64,9 @@ export function initAutoUpdater(getWindowFn) {
   })
 }
 
-// Called once the window is on screen. Dev builds skip this; electron-updater
-// only works from an installed package.
+// Called once the window is on screen.
 export function startAppUpdateChecks() {
-  if (!app.isPackaged || checksStarted) return
+  if (checksStarted) return
   checksStarted = true
   // Let the renderer subscribe to app-update-event before the first result.
   setTimeout(() => { checkForAppUpdates() }, 3000)
@@ -75,7 +74,7 @@ export function startAppUpdateChecks() {
 }
 
 export function checkForAppUpdates() {
-  if (!app.isPackaged || updateDownloaded) {
+  if (updateDownloaded) {
     return Promise.resolve({ success: false, skipped: true })
   }
   if (inFlight) return inFlight
