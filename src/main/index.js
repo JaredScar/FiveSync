@@ -1,4 +1,5 @@
 import { app, BrowserWindow, shell, Tray, Menu, nativeImage } from 'electron'
+import { Buffer } from 'buffer'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -42,6 +43,15 @@ function iconFromFile(size) {
     if (!image.isEmpty()) return image.resize({ width: size, height: size })
   }
   return solidIcon(size)
+}
+
+function openedAtLogin() {
+  if (process.argv.includes('--hidden')) return true
+  try {
+    return app.getLoginItemSettings().wasOpenedAtLogin === true
+  } catch {
+    return false
+  }
 }
 
 function showMainWindow() {
@@ -132,7 +142,19 @@ function createWindow() {
   })
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+    if (openedAtLogin() && tray) {
+      try {
+        tray?.displayBalloon({
+          title: 'FiveSync is running',
+          content: 'Started with Windows and kept in the tray. Scheduled updates will keep running.',
+          iconType: 'info'
+        })
+      } catch {
+        // Balloon tips are Windows-only.
+      }
+    } else {
+      mainWindow.show()
+    }
     startAppUpdateChecks()
     // Runs a schedule whose time passed while FiveSync was closed.
     runDueSyncs().catch((err) => console.error('Catch-up sync failed:', err.message))

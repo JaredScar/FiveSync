@@ -1,4 +1,4 @@
-import { ipcMain, shell, dialog } from 'electron'
+import { app, ipcMain, shell, dialog } from 'electron'
 import {
   getServers,
   getServer,
@@ -10,7 +10,7 @@ import {
   getUpdateHistory
 } from './db'
 import { fetchRemoteBuildList, compareBuildNumbers, resolveTargetBuild, buildsForPicker, BUILDS_URL } from './connector'
-import { runSyncJob, getActiveJob, cancelJob } from './syncEngine'
+import { runSyncJob, getActiveJob, cancelJob, getLatestBackup, restoreLatestBackup } from './syncEngine'
 import { refreshServerSchedule } from './scheduler'
 import { detectInstalledBuild, isServerProcessRunning } from './serverStatus'
 import { listRunningProcesses } from './processControl'
@@ -147,6 +147,45 @@ export function registerIpcHandlers() {
     } catch (err) {
       return { error: err.message, builds: [] }
     }
+  })
+
+  ipcMain.handle('backup:latest', async (_, serverId) => {
+    return getLatestBackup(serverId)
+  })
+
+  ipcMain.handle('backup:restore', async (event, serverId) => {
+    const sender = event.sender
+    try {
+      const result = await restoreLatestBackup(
+        serverId,
+        (progress) => {
+          if (!sender.isDestroyed()) sender.send('sync-progress', { serverId, progress })
+        },
+        (line) => {
+          if (!sender.isDestroyed()) sender.send('sync-log', { serverId, line })
+        }
+      )
+      if (!sender.isDestroyed()) sender.send('sync-complete', { serverId, result })
+      return result
+    } catch (err) {
+      if (!sender.isDestroyed()) sender.send('sync-error', { serverId, error: err.message })
+      return { status: 'error', error: err.message }
+    }
+  })
+
+  ipcMain.handle('app:login-item', () => {
+    if (!app.isPackaged) return { openAtLogin: false, available: false }
+    return { openAtLogin: app.getLoginItemSettings().openAtLogin === true, available: true }
+  })
+
+  ipcMain.handle('app:set-login-item', (_, openAtLogin) => {
+    if (!app.isPackaged) return { openAtLogin: false, available: false }
+    const enabled = !!openAtLogin
+    app.setLoginItemSettings({
+      openAtLogin: enabled,
+      args: enabled ? ['--hidden'] : []
+    })
+    return { openAtLogin: enabled, available: true }
   })
 
   ipcMain.handle('sync:status', async (_, serverId) => {

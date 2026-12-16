@@ -106,7 +106,19 @@ export default function Dashboard({ onRefreshArtifact, onRefreshHistory }) {
   const [scanning, setScanning] = useState(false)
   const [checkedAt, setCheckedAt] = useState(null)
   const [showLogs, setShowLogs] = useState(false)
+  const [latestBackup, setLatestBackup] = useState(null)
   const pollRef = useRef(null)
+
+  async function handleRestore() {
+    if (!server || !latestBackup) return
+    const state = useStore.getState().syncState[server.id]
+    if (state?.running) return
+    const build = latestBackup.build ? `build ${latestBackup.build}` : 'the newest backup'
+    const ok = window.confirm(`Stop the server, copy ${build} back into the server folder, and start it again?`)
+    if (!ok) return
+    setSyncState(server.id, { running: true, progress: 0, logs: [] })
+    await window.api.backup.restore(server.id)
+  }
 
   async function handleRollback(targetBuild) {
     if (!server) return
@@ -141,14 +153,16 @@ export default function Dashboard({ onRefreshArtifact, onRefreshHistory }) {
 
   async function loadData(serverId) {
     setLoading(true)
-    const [info, hist, sched] = await Promise.all([
+    const [info, hist, sched, backup] = await Promise.all([
       window.api.artifact.check(serverId),
       window.api.history.list(serverId),
-      window.api.schedule.get(serverId)
+      window.api.schedule.get(serverId),
+      window.api.backup.latest(serverId)
     ])
     setArtifactInfo(serverId, info)
     setHistory(serverId, hist)
     setSchedule(serverId, sched)
+    setLatestBackup(backup || null)
     if (info?.checkedAt) setCheckedAt(info.checkedAt)
     setLoading(false)
   }
@@ -371,6 +385,34 @@ export default function Dashboard({ onRefreshArtifact, onRefreshHistory }) {
             </strong>
           </span>
           {scanning && <span style={{ color: 'var(--text-muted)', marginLeft: 'auto', fontSize: 11 }}>Scanning…</span>}
+        </div>
+      )}
+
+      {latestBackup && (
+        <div style={{
+          background: 'var(--bg-card)', border: '1px solid var(--border)',
+          borderRadius: 'var(--radius-md)', padding: '10px 16px',
+          display: 'flex', alignItems: 'center', gap: 10, fontSize: 12
+        }}>
+          <span style={{ color: 'var(--text-secondary)', flex: 1 }}>
+            Newest backup{latestBackup.build ? `: build ${latestBackup.build}` : ''}
+          </span>
+          <button
+            onClick={handleRestore}
+            disabled={!!syncing}
+            style={{
+              background: 'var(--bg-input)',
+              border: '1px solid var(--border)',
+              color: 'var(--text-primary)',
+              padding: '4px 10px',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: syncing ? 'default' : 'pointer'
+            }}
+          >
+            Restore and start
+          </button>
         </div>
       )}
 

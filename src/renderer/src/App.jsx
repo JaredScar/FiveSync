@@ -38,7 +38,10 @@ export default function App() {
       }))
     })
     const unsub3 = window.api.on('sync-complete', async ({ serverId, result }) => {
-      setSyncState(serverId, { running: false, progress: 100 })
+      setSyncState(serverId, {
+        running: false,
+        progress: result?.status === 'success' || result?.status === 'restored' ? 100 : 0
+      })
       // Wait for the server list to reload (so current_build is updated in store)
       // before refreshing artifact info, otherwise the stat card may briefly flash
       // the old build number.
@@ -51,6 +54,18 @@ export default function App() {
           addToast({ type: 'error', message: `Updated to build ${build}, but the server did not come back.${backup}` })
         } else {
           addToast({ type: 'success', message: `Updated to build ${build}` })
+        }
+        await refreshArtifact(serverId)
+        refreshHistory(serverId)
+      } else if (result?.status === 'players_online') {
+        addToast({ type: 'info', message: result.message || 'Players are online, so the server was left running' })
+      } else if (result?.status === 'restored') {
+        const launchFailed = Boolean(result.restart?.attempted) && result.restart.running === false
+        const build = result.build ? ` build ${String(result.build).split('-')[0]}` : ''
+        if (launchFailed) {
+          addToast({ type: 'error', message: `Restored${build}, but the server did not come back.` })
+        } else {
+          addToast({ type: 'success', message: `Restored${build} and started the server` })
         }
         await refreshArtifact(serverId)
         refreshHistory(serverId)

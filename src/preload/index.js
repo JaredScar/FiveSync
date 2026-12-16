@@ -36,6 +36,14 @@ const api = {
   processes: {
     list: () => ipcRenderer.invoke('processes:list')
   },
+  backup: {
+    latest: (serverId) => ipcRenderer.invoke('backup:latest', serverId),
+    restore: (serverId) => ipcRenderer.invoke('backup:restore', serverId)
+  },
+  app: {
+    loginItem: () => ipcRenderer.invoke('app:login-item'),
+    setLoginItem: (openAtLogin) => ipcRenderer.invoke('app:set-login-item', openAtLogin)
+  },
   appUpdate: {
     version: () => ipcRenderer.invoke('app-update:version'),
     check: () => ipcRenderer.invoke('app-update:check'),

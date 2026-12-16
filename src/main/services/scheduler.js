@@ -73,7 +73,9 @@ export async function runScheduledSync(serverId) {
       (line) => notifyRenderer({ type: 'sync-log', serverId, line })
     )
     notifyRenderer({ type: 'sync-complete', serverId, result })
-    if (result?.status === 'success') {
+    if (result?.status === 'players_online') {
+      notifyDesktop('FiveSync', `${name}: ${result.message}`)
+    } else if (result?.status === 'success') {
       const build = String(result.build || '').split('-')[0]
       const launchFailed = Boolean(result.restart?.attempted) && result.restart.running === false
       if (launchFailed) {

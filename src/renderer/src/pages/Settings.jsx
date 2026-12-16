@@ -1,6 +1,45 @@
 import React, { useEffect, useState } from 'react'
 import { useStore } from '../store'
 
+function StartupSetting() {
+  const [loginItem, setLoginItem] = useState({ openAtLogin: false, available: false })
+
+  useEffect(() => {
+    let cancelled = false
+    window.api.app.loginItem().then((state) => {
+      if (!cancelled && state) setLoginItem(state)
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  async function toggle(checked) {
+    const next = await window.api.app.setLoginItem(checked)
+    if (next) setLoginItem(next)
+  }
+
+  return (
+    <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+      <div>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>Start with Windows</div>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+          {loginItem.available
+            ? 'Opens FiveSync in the tray at login so schedules keep running after a reboot.'
+            : 'Available in the installed app. A dev session cannot register itself at login.'}
+        </div>
+      </div>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          checked={!!loginItem.openAtLogin}
+          disabled={!loginItem.available}
+          onChange={(e) => toggle(e.target.checked)}
+        />
+        <span className="toggle-track" />
+      </label>
+    </div>
+  )
+}
+
 function timeAgo(isoStr) {
   if (!isoStr) return 'Not checked yet'
   const diff = Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000)
@@ -32,7 +71,8 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
     process_match_type: '',
     process_match_value: '',
     start_command_path: '',
-    start_working_dir: ''
+    start_working_dir: '',
+    game_port: ''
   })
   const [showAuth, setShowAuth] = useState(false)
   const [availableBuilds, setAvailableBuilds] = useState([])
@@ -65,7 +105,8 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
       process_match_type: server.process_match_type || '',
       process_match_value: server.process_match_value || '',
       start_command_path: server.start_command_path || '',
-      start_working_dir: server.start_working_dir || ''
+      start_working_dir: server.start_working_dir || '',
+      game_port: server.game_port ? String(server.game_port) : ''
     })
     loadArtifactInfo(server.id)
     setServerRunning(null)
@@ -128,6 +169,7 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
       if (!saveData.process_match_value) saveData.process_match_value = ''
       if (!saveData.start_command_path) saveData.start_command_path = ''
       if (!saveData.start_working_dir) saveData.start_working_dir = ''
+      saveData.game_port = (saveData.game_port || '').trim()
       await window.api.servers.update(server.id, saveData)
       await onSaveSettings()
       addToast({ type: 'success', message: 'Settings saved' })
@@ -147,8 +189,9 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
 
   if (!server) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', fontSize: 14 }}>
-        No server selected
+      <div className="fade-in" style={{ padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <StartupSetting />
+        <div style={{ color: 'var(--text-muted)', fontSize: 14 }}>No server selected</div>
       </div>
     )
   }
@@ -217,6 +260,10 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
         </button>
       </div>
 
+      <div style={{ marginBottom: 16 }}>
+        <StartupSetting />
+      </div>
+
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, alignItems: 'start' }}>
         {/* Left: Server Configuration */}
         <form onSubmit={handleSave} style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -245,6 +292,20 @@ export default function Settings({ onDeleteServer, onSaveSettings }) {
               </span>
             </div>
             <span className="field-hint">Path to your FiveM server installation folder</span>
+          </div>
+
+          <div className="field">
+            <label>Game Port</label>
+            <input
+              className="input"
+              inputMode="numeric"
+              placeholder="30120"
+              value={form.game_port}
+              onChange={(e) => setForm((f) => ({ ...f, game_port: e.target.value.replace(/\D/g, '').slice(0, 5) }))}
+            />
+            <span className="field-hint">
+              FiveSync reads players.json on this port before an update and skips the update while anyone is connected. Leave blank to use the port in server.cfg, or 30120.
+            </span>
           </div>
 
           <div className="field">
