@@ -12,7 +12,26 @@ let tray = null
 let quitting = false
 let toldAboutTray = false
 
-function trayImage() {
+// Stable id so Windows keeps this notification icon instead of treating every
+// launch as a brand-new (and often hidden) icon. Unsigned builds may ignore it.
+const TRAY_ID = 'c4e8a1f2-9b37-4d65-8e0a-6f1c2b9d4a70'
+
+function solidIcon(size) {
+  const buffer = Buffer.alloc(size * size * 4)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4
+      const edge = x === 0 || y === 0 || x === size - 1 || y === size - 1
+      buffer[i] = edge ? 20 : 94
+      buffer[i + 1] = edge ? 120 : 197
+      buffer[i + 2] = edge ? 12 : 34
+      buffer[i + 3] = 255
+    }
+  }
+  return nativeImage.createFromBitmap(buffer, { width: size, height: size })
+}
+
+function iconFromFile(size) {
   const candidates = [
     join(process.resourcesPath || '', 'tray.png'),
     join(__dirname, '../../resources/tray.png')
@@ -20,11 +39,9 @@ function trayImage() {
   for (const file of candidates) {
     if (!file || !existsSync(file)) continue
     const image = nativeImage.createFromPath(file)
-    if (!image.isEmpty()) return image
+    if (!image.isEmpty()) return image.resize({ width: size, height: size })
   }
-  return nativeImage.createFromDataURL(
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAeUlEQVR4nO3WMRKAIAxEUc7Cwbyt54LOGUclIRJ2iy1Skv8qTannUZATedSMSQFY0TAmM+5CZIZdkF3xT8TO+CuCDpAdfyAQ8RtCAFT8QggggAA0APiHSACK3zHFQUIBgB+lFGf5SshwvwfwB2Hu9gJmMFP7IoCl0wGmqt2e4P01tAAAAABJRU5ErkJggg=='
-  )
+  return solidIcon(size)
 }
 
 function showMainWindow() {
@@ -39,24 +56,35 @@ function showMainWindow() {
 
 function createTray() {
   if (tray) return
-  try {
-    tray = new Tray(trayImage())
-    tray.setToolTip('FiveSync')
-    tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Show FiveSync', click: () => showMainWindow() },
-      { type: 'separator' },
-      {
-        label: 'Quit',
-        click: () => {
-          quitting = true
-          app.quit()
-        }
+  const menu = Menu.buildFromTemplate([
+    { label: 'Show FiveSync', click: () => showMainWindow() },
+    { type: 'separator' },
+    {
+      label: 'Quit',
+      click: () => {
+        quitting = true
+        app.quit()
       }
-    ]))
+    }
+  ])
+  const attach = (icon, guid) => {
+    tray = guid ? new Tray(icon, guid) : new Tray(icon)
+    tray.setToolTip('FiveSync — running in the background')
+    tray.setContextMenu(menu)
+    tray.on('click', () => showMainWindow())
     tray.on('double-click', () => showMainWindow())
+  }
+  try {
+    attach(iconFromFile(16), TRAY_ID)
   } catch (err) {
     console.error('Could not create the tray icon:', err.message)
     tray = null
+    try {
+      attach(solidIcon(16))
+    } catch (err2) {
+      console.error('Could not create the fallback tray icon:', err2.message)
+      tray = null
+    }
   }
 }
 
@@ -68,6 +96,7 @@ function createWindow() {
     minHeight: 600,
     show: false,
     frame: true,
+    icon: iconFromFile(32),
     backgroundColor: '#0c0c0c',
     autoHideMenuBar: true,
     webPreferences: {
@@ -79,21 +108,27 @@ function createWindow() {
   })
 
   mainWindow.on('close', (event) => {
-    if (quitting || !tray) return
+    if (quitting) return
     event.preventDefault()
-    mainWindow.hide()
-    if (!toldAboutTray && tray && process.platform === 'win32') {
-      toldAboutTray = true
-      try {
-        tray.displayBalloon({
-          title: 'FiveSync',
-          content: 'FiveSync is still running in the tray so scheduled updates can continue. Use Quit in the tray menu to exit.',
-          iconType: 'info'
-        })
-      } catch {
-        // Balloon tips are Windows-only.
+    if (!tray) createTray()
+    if (tray) {
+      mainWindow.hide()
+      if (!toldAboutTray && process.platform === 'win32') {
+        toldAboutTray = true
+        try {
+          tray.displayBalloon({
+            title: 'FiveSync is still running',
+            content: 'The icon is in the notification area by the clock. Click the ^ arrow if you do not see it. Use Quit on that icon to exit.',
+            iconType: 'info'
+          })
+        } catch {
+          // Balloon tips are Windows-only.
+        }
       }
+      return
     }
+    // No notification icon: keep the taskbar button so the app is still visible.
+    mainWindow.minimize()
   })
 
   mainWindow.on('ready-to-show', () => {

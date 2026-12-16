@@ -1,6 +1,6 @@
 {
   "name": "fivesync",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "FiveM server artifact manager and auto-updater",
   "main": "out/main/index.js",
   "author": "FiveSync",
@@ -55,7 +55,10 @@
       "node_modules/7zip-bin/**/*"
     ],
     "extraResources": [
-      { "from": "resources/tray.png", "to": "tray.png" }
+      {
+        "from": "resources/tray.png",
+        "to": "tray.png"
+      }
     ],
     "asarUnpack": [
       "node_modules/7zip-bin/**/*"
